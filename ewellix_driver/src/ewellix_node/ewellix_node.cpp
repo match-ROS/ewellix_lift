@@ -45,6 +45,7 @@ EwellixNode::EwellixNode(const std::string node_name)
   this->declare_parameter("rated_effort", 2000.0);
   this->declare_parameter("tolerance", 0.005);
   this->declare_parameter("frequency", 10.0);
+  this->declare_parameter("allow_zero_command", false);
   this->declare_parameter("encoder_upper_limit", encoder_limits_.UPPER);
   this->declare_parameter("encoder_lower_limit", encoder_limits_.LOWER);
 
@@ -57,12 +58,13 @@ EwellixNode::EwellixNode(const std::string node_name)
   this->get_parameter("rated_effort", rated_effort_);
   this->get_parameter("tolerance", tolerance_);
   this->get_parameter("frequency", frequency_);
+  this->get_parameter("allow_zero_command", allow_zero_command_);
   this->get_parameter("encoder_upper_limit", encoder_limits_.UPPER);
   this->get_parameter("encoder_lower_limit", encoder_limits_.LOWER);
 
 
   RCLCPP_INFO(this->get_logger(),
-  "\nParameters:\n  joint_count: %d\n  port: %s\n  baud: %d\n  timeout: %d\n  conversion: %f\n  rated_effort: %f\n  tolerance: %f\n  frequency: %f", joint_count_, port_.c_str(), baud_, timeout_, conversion_, rated_effort_, tolerance_, frequency_
+  "\nParameters:\n  joint_count: %d\n  port: %s\n  baud: %d\n  timeout: %d\n  conversion: %f\n  rated_effort: %f\n  tolerance: %f\n  frequency: %f\n  allow_zero_command: %s", joint_count_, port_.c_str(), baud_, timeout_, conversion_, rated_effort_, tolerance_, frequency_, allow_zero_command_ ? "true" : "false"
   );
 
   // Initialize Variables
@@ -162,6 +164,15 @@ EwellixNode::commandCallback(const ewellix_interfaces::msg::Command &msg)
   }
   else
   {
+    if (!allow_zero_command_)
+    {
+      RCLCPP_WARN_THROTTLE(
+        this->get_logger(),
+        *this->get_clock(),
+        5000,
+        "Ignoring zero lift command. Set allow_zero_command:=true to allow commanding 0.0.");
+      return;
+    }
     command = 0;
   }
   for (int i = 0; i < joint_count_; i++)
@@ -326,19 +337,39 @@ EwellixNode::convertCommands()
 void
 EwellixNode::getInitialState() 
 {
-  std::vector<int> dummy_positions(joint_count_, 0);
+  std::vector<uint8_t> actual_position_data;
+  if (!ewellix_serial_->get(EwellixSerial::DataField::ACTUAL_POSITION_ALL, actual_position_data))
+  {
+    RCLCPP_FATAL(this->get_logger(), "Failed to read initial actual positions.");
+    exit(1);
+  }
+
+  if (actual_position_data.size() < static_cast<size_t>(joint_count_) * sizeof(int))
+  {
+    RCLCPP_FATAL(
+      this->get_logger(),
+      "Initial actual position data is too short: got %zu bytes for %d joints.",
+      actual_position_data.size(),
+      joint_count_);
+    exit(1);
+  }
+
+  std::vector<int> initial_positions(joint_count_, 0);
+  for (int i = 0; i < joint_count_; i++)
+  {
+    initial_positions[i] = *reinterpret_cast<const int *>(
+      &actual_position_data[i * sizeof(int)]);
+    position_commands_[i] = initial_positions[i] / conversion_;
+    encoder_commands_[i] = initial_positions[i];
+  }
+
   std::vector<uint8_t> init_data;
-  if (!ewellix_serial_->cycle2(dummy_positions, init_data))
+  if (!ewellix_serial_->cycle2(initial_positions, init_data))
   {
     RCLCPP_FATAL(this->get_logger(), "Failed initial cycle2");
     exit(1);
   }
   state_.setFromData(init_data);
-
-  for (int i = 0; i < joint_count_; i++)
-  {
-    position_commands_[i] = state_.actual_positions[i] / conversion_;
-  }
 }
 
 /**

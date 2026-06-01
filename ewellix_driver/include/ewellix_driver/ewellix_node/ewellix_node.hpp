@@ -88,6 +88,7 @@ private:
 
   int joint_count_;
   bool activated_;
+  bool allow_zero_command_;
   float conversion_;
   float rated_effort_;
   float tolerance_;
