@@ -256,6 +256,10 @@ void
 EwellixNode::asyncThread()
 {
   async_thread_shutdown_ = false;
+  const auto period = std::chrono::duration<double>(
+    frequency_ > 0.0 ? 1.0 / frequency_ : 0.1);
+  auto next_cycle = std::chrono::steady_clock::now();
+
   while(!async_thread_shutdown_)
   {
     if(activated_)
@@ -275,6 +279,13 @@ EwellixNode::asyncThread()
       {
         async_error_ = true;
       }
+    }
+
+    next_cycle += std::chrono::duration_cast<std::chrono::steady_clock::duration>(period);
+    std::this_thread::sleep_until(next_cycle);
+    if (std::chrono::steady_clock::now() > next_cycle + period)
+    {
+      next_cycle = std::chrono::steady_clock::now();
     }
   }
 }
