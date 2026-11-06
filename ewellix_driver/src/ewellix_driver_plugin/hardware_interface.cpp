@@ -321,13 +321,17 @@ EwellixHardwareInterface::on_cleanup(const rclcpp_lifecycle::State& /*previous_s
   if(async_thread_)
   {
     async_thread_shutdown_ = true;
-    async_thread_->join();
+    if (async_thread_->joinable()) {
+      async_thread_->join();
+    }
     async_thread_.reset();
   }
 
-  ewellix_serial_->close();
-
-  ewellix_serial_.reset();
+  // A plugin can be unloaded before configuration, or cleaned up twice.
+  if (ewellix_serial_) {
+    ewellix_serial_->close();
+    ewellix_serial_.reset();
+  }
 
   return hardware_interface::CallbackReturn::SUCCESS;
 }

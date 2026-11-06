@@ -20,6 +20,8 @@ find_package(std_msgs REQUIRED)
 find_package(serial REQUIRED)
 
 include_directories(include)
+# serial predates imported CMake targets.
+include_directories(SYSTEM ${serial_INCLUDE_DIRS})
 
 set(THIS_PACKAGE_INCLUDE_DEPENDS
   ewellix_interfaces
@@ -29,6 +31,12 @@ set(THIS_PACKAGE_INCLUDE_DEPENDS
   rclcpp_lifecycle
   std_msgs
 )
+
+# Link the imported targets exported by each dependency (Lyrical).
+set(THIS_PACKAGE_TARGETS)
+foreach(dependency IN LISTS THIS_PACKAGE_INCLUDE_DEPENDS)
+  list(APPEND THIS_PACKAGE_TARGETS ${${dependency}_TARGETS})
+endforeach()
 
 # Plugin
 add_library(
@@ -45,10 +53,8 @@ target_include_directories(
   PRIVATE
   include
 )
-ament_target_dependencies(
-  ewellix_driver_plugin
-  ${${PROJECT_NAME}_EXPORTED_TARGETS}
-  ${THIS_PACKAGE_INCLUDE_DEPENDS}
+target_link_libraries(ewellix_driver_plugin
+  ${THIS_PACKAGE_TARGETS}
 )
 pluginlib_export_plugin_description_file(hardware_interface hardware_interface_plugin.xml)
 
@@ -63,10 +69,8 @@ target_include_directories(
   PRIVATE
   include
 )
-ament_target_dependencies(
-  ewellix_serial
-  ${${PROJECT_NAME}_EXPORTED_TARGETS}
-  serial
+target_link_libraries(ewellix_serial
+  ${serial_LIBRARIES}
 )
 
 # Node
@@ -83,10 +87,8 @@ target_include_directories(
   PRIVATE
   include
 )
-ament_target_dependencies(
-  ewellix_node
-  ${${PROJECT_NAME}_EXPORTED_TARGETS}
-  ${THIS_PACKAGE_INCLUDE_DEPENDS}
+target_link_libraries(ewellix_node
+  ${THIS_PACKAGE_TARGETS}
 )
 
 # INSTALL
@@ -115,5 +117,15 @@ ament_export_dependencies(
   ${THIS_PACKAGE_INCLUDE_DEPENDS}
   serial
 )
+
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_plugin_lifecycle test/test_plugin_lifecycle.cpp)
+  target_link_libraries(test_plugin_lifecycle
+    ${hardware_interface_TARGETS}
+    ${pluginlib_TARGETS}
+    ${rclcpp_TARGETS}
+  )
+endif()
 
 ament_package()
